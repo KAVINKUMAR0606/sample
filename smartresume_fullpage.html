@@ -1,0 +1,306 @@
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+.browser{width:100%;background:#1e1e1e;border-radius:10px;overflow:hidden;font-family:system-ui,sans-serif;}
+.chrome{background:#2a2a2a;padding:10px 14px;display:flex;align-items:center;gap:10px;border-bottom:1px solid #111;}
+.dots{display:flex;gap:6px;}
+.dot{width:12px;height:12px;border-radius:50%;}
+.urlbar{flex:1;background:#1a1a1a;border-radius:6px;padding:5px 12px;font-size:12px;color:#888;display:flex;align-items:center;gap:6px;}
+.lock{width:10px;height:10px;fill:#888;}
+
+.app{display:flex;flex-direction:column;background:#0f0f0f;height:680px;}
+
+.navbar{background:#141414;border-bottom:1px solid #2a2a2a;padding:0 20px;display:flex;align-items:center;height:52px;gap:16px;flex-shrink:0;}
+.logo{font-size:17px;font-weight:700;color:#fff;letter-spacing:-0.3px;}
+.logo em{color:#00c896;font-style:normal;}
+.nav-spacer{flex:1;}
+.ats-wrap{display:flex;align-items:center;gap:8px;background:#1e1e1e;border:1px solid #2a2a2a;border-radius:8px;padding:5px 12px;}
+.ats-ring{position:relative;}
+.ats-ring svg{display:block;}
+.ats-pct{font-size:12px;font-weight:600;color:#00c896;}
+.ats-label{font-size:11px;color:#555;margin-left:2px;}
+.btn-nav{font-size:12px;padding:6px 14px;border-radius:7px;cursor:pointer;border:1px solid #333;background:transparent;color:#ccc;font-family:inherit;}
+.btn-nav:hover{background:#222;}
+.btn-pdf{background:#00c896;color:#000;border-color:#00c896;font-weight:600;}
+.btn-pdf:hover{background:#00b386;}
+
+.workspace{display:grid;grid-template-columns:200px 340px 1fr;flex:1;overflow:hidden;}
+
+/* LEFT SIDEBAR */
+.sidebar{background:#141414;border-right:1px solid #222;display:flex;flex-direction:column;overflow-y:auto;}
+.sb-head{padding:16px 16px 10px;font-size:10px;letter-spacing:.1em;color:#444;text-transform:uppercase;font-weight:500;}
+.sb-item{display:flex;align-items:center;gap:10px;padding:9px 16px;cursor:pointer;transition:background .1s;}
+.sb-item:hover{background:#1a1a1a;}
+.sb-item.active{background:#1a2a24;}
+.sb-tick{width:18px;height:18px;border-radius:50%;background:#00c896;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+.sb-tick svg{width:9px;height:9px;}
+.sb-name{font-size:13px;color:#ccc;}
+.sb-item.active .sb-name{color:#fff;}
+.sb-footer{margin-top:auto;padding:14px 16px;border-top:1px solid #222;}
+.sb-done{font-size:12px;color:#00c896;margin-bottom:6px;}
+.sb-bar{height:4px;border-radius:2px;background:#222;}
+.sb-fill{height:100%;width:100%;background:#00c896;border-radius:2px;}
+
+/* MIDDLE CONTROLS */
+.panel{background:#141414;border-right:1px solid #222;display:flex;flex-direction:column;overflow:hidden;}
+.tabs{display:flex;border-bottom:1px solid #222;padding:0 16px;flex-shrink:0;background:#111;}
+.tab{padding:13px 16px;font-size:13px;color:#555;cursor:pointer;border-bottom:2px solid transparent;transition:color .15s;}
+.tab:hover{color:#999;}
+.tab.on{color:#fff;border-bottom-color:#00c896;}
+.tab.ai{margin-left:auto;color:#00c896;font-weight:500;}
+.pane{padding:18px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:22px;}
+.sec{font-size:10px;letter-spacing:.1em;color:#444;text-transform:uppercase;font-weight:500;margin-bottom:10px;}
+
+.tpl-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.tcard{border:1.5px solid #2a2a2a;border-radius:8px;padding:10px;cursor:pointer;aspect-ratio:3/2;display:flex;flex-direction:column;gap:5px;background:#1a1a1a;transition:border-color .15s;}
+.tcard:hover{border-color:#00c89650;}
+.tcard.on{border-color:#00c896;background:#0d1e19;}
+.tl{height:4px;border-radius:1px;background:#2e2e2e;}
+.tl.ac{width:38%;}
+.tl.md{height:3px;width:62%;}
+.tl.sm{height:2px;width:45%;opacity:.5;}
+.th{height:18px;border-radius:3px;background:#252525;}
+.tsel{font-size:9px;color:#00c896;margin-top:auto;opacity:0;}
+.tcard.on .tsel{opacity:1;}
+
+.swatches{display:flex;gap:8px;flex-wrap:wrap;}
+.swrap{position:relative;}
+.swatch{width:28px;height:28px;border-radius:50%;cursor:pointer;border:2px solid transparent;transition:transform .15s;}
+.swatch:hover{transform:scale(1.15);}
+.swatch.on{box-shadow:0 0 0 2px #0f0f0f,0 0 0 4px #fff;}
+.stip{position:absolute;bottom:36px;left:50%;transform:translateX(-50%);background:#252525;color:#ddd;font-size:10px;padding:3px 8px;border-radius:5px;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .15s;border:1px solid #333;}
+.swrap:hover .stip{opacity:1;}
+
+.fcards{display:flex;flex-direction:column;gap:6px;}
+.fc{border:1.5px solid #2a2a2a;border-radius:8px;padding:10px 14px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;transition:border-color .15s,background .15s;}
+.fc:hover{border-color:#3a3a3a;background:#1a1a1a;}
+.fc.on{border-color:#00c896;background:#0d1e19;}
+.fc-lbl{font-size:11px;color:#555;}
+.fc-demo{font-size:16px;color:#ccc;}
+
+.sp-top{display:flex;justify-content:space-between;margin-bottom:7px;}
+.sp-side{font-size:11px;color:#444;}
+.sp-cur{font-size:11px;font-weight:600;color:#00c896;}
+input[type=range]{width:100%;accent-color:#00c896;margin-bottom:8px;}
+.dbars{display:flex;gap:5px;align-items:flex-end;height:28px;}
+.db{width:22px;border-radius:2px;background:#2a2a2a;transition:height .2s,background .2s;}
+.db.on{background:#00c896;opacity:.75;}
+
+/* PREVIEW */
+.preview{display:flex;flex-direction:column;background:#0a0a0a;}
+.pv-bar{display:flex;align-items:center;justify-content:space-between;padding:10px 20px;border-bottom:1px solid #1e1e1e;flex-shrink:0;background:#111;}
+.pv-lbl{font-size:12px;color:#444;}
+.pv-tag{font-size:11px;background:#1a1a1a;color:#555;border:1px solid #2a2a2a;padding:3px 10px;border-radius:20px;}
+.pv-body{flex:1;display:flex;align-items:center;justify-content:center;padding:30px 24px;background:#0d0d0d;}
+.resume{background:#ffffff;border-radius:4px;width:340px;min-height:470px;padding:28px 24px;display:flex;flex-direction:column;box-shadow:0 2px 40px rgba(0,0,0,.8);}
+.rv-header{margin-bottom:18px;border-bottom:2px solid #00c896;padding-bottom:14px;}
+.rv-name{font-size:18px;font-weight:700;color:#1a1a2e;margin-bottom:3px;}
+.rv-role{font-size:12px;color:#555;margin-bottom:6px;}
+.rv-contact{font-size:10px;color:#888;display:flex;gap:12px;}
+.rv-sec{margin-bottom:16px;}
+.rv-sech{font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;margin-bottom:7px;padding-bottom:3px;border-bottom:1px solid;}
+.rv-row{display:flex;justify-content:space-between;margin-bottom:4px;}
+.rv-title{font-size:11px;font-weight:600;color:#1a1a2e;}
+.rv-date{font-size:10px;color:#888;}
+.rv-sub{font-size:10px;color:#555;margin-bottom:3px;}
+.rv-line{height:2.5px;border-radius:1px;background:#e8e8e8;margin-bottom:3px;}
+.rv-line.w80{width:80%;} .rv-line.w65{width:65%;} .rv-line.w72{width:72%;}
+.skill-tags{display:flex;flex-wrap:wrap;gap:5px;}
+.stag{font-size:9px;padding:3px 8px;border-radius:3px;font-weight:500;}
+.pv-foot{padding:12px 20px;border-top:1px solid #1e1e1e;display:flex;justify-content:space-between;align-items:center;background:#111;}
+.rst-btn{font-size:11px;color:#444;background:none;border:1px solid #2a2a2a;padding:5px 11px;border-radius:6px;cursor:pointer;font-family:inherit;}
+.dl-btn{font-size:12px;padding:7px 16px;border-radius:7px;background:#00c896;color:#000;border:none;font-weight:600;cursor:pointer;font-family:inherit;}
+</style>
+
+<div class="browser">
+  <div class="chrome">
+    <div class="dots">
+      <div class="dot" style="background:#ff5f57"></div>
+      <div class="dot" style="background:#febc2e"></div>
+      <div class="dot" style="background:#28c840"></div>
+    </div>
+    <div class="urlbar">
+      <svg class="lock" viewBox="0 0 10 12"><rect x="2" y="5" width="6" height="6" rx="1"/><path d="M3 5V3.5a2 2 0 014 0V5" fill="none" stroke="#888" stroke-width="1"/></svg>
+      app.smartresume.io/editor/design
+    </div>
+  </div>
+
+  <div class="app">
+    <div class="navbar">
+      <div class="logo">Smart<em>Resume</em></div>
+      <div class="nav-spacer"></div>
+      <div class="ats-wrap">
+        <svg width="22" height="22" viewBox="0 0 22 22">
+          <circle cx="11" cy="11" r="8.5" fill="none" stroke="#2a2a2a" stroke-width="3"/>
+          <circle cx="11" cy="11" r="8.5" fill="none" stroke="#00c896" stroke-width="3" stroke-dasharray="53.4" stroke-dashoffset="31" stroke-linecap="round" transform="rotate(-90 11 11)"/>
+        </svg>
+        <span class="ats-pct">42%</span>
+        <span class="ats-label">ATS score</span>
+      </div>
+      <button class="btn-nav">Preview</button>
+      <button class="btn-nav btn-pdf">↓ Export PDF</button>
+    </div>
+
+    <div class="workspace">
+      <div class="sidebar">
+        <div class="sb-head">Sections</div>
+        <div class="sb-item"><div class="sb-tick"><svg viewBox="0 0 10 8" fill="none"><path d="M1 4l3 3 5-6" stroke="#000" stroke-width="1.5" stroke-linecap="round"/></svg></div><span class="sb-name">Personal Info</span></div>
+        <div class="sb-item"><div class="sb-tick"><svg viewBox="0 0 10 8" fill="none"><path d="M1 4l3 3 5-6" stroke="#000" stroke-width="1.5" stroke-linecap="round"/></svg></div><span class="sb-name">Career Objective</span></div>
+        <div class="sb-item"><div class="sb-tick"><svg viewBox="0 0 10 8" fill="none"><path d="M1 4l3 3 5-6" stroke="#000" stroke-width="1.5" stroke-linecap="round"/></svg></div><span class="sb-name">Education</span></div>
+        <div class="sb-item"><div class="sb-tick"><svg viewBox="0 0 10 8" fill="none"><path d="M1 4l3 3 5-6" stroke="#000" stroke-width="1.5" stroke-linecap="round"/></svg></div><span class="sb-name">Skills</span></div>
+        <div class="sb-item"><div class="sb-tick"><svg viewBox="0 0 10 8" fill="none"><path d="M1 4l3 3 5-6" stroke="#000" stroke-width="1.5" stroke-linecap="round"/></svg></div><span class="sb-name">Projects</span></div>
+        <div class="sb-item"><div class="sb-tick"><svg viewBox="0 0 10 8" fill="none"><path d="M1 4l3 3 5-6" stroke="#000" stroke-width="1.5" stroke-linecap="round"/></svg></div><span class="sb-name">Certifications</span></div>
+        <div class="sb-item active"><div class="sb-tick"><svg viewBox="0 0 10 8" fill="none"><path d="M1 4l3 3 5-6" stroke="#000" stroke-width="1.5" stroke-linecap="round"/></svg></div><span class="sb-name">Experience</span></div>
+        <div class="sb-footer">
+          <div class="sb-done">All done ✓</div>
+          <div class="sb-bar"><div class="sb-fill"></div></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="tabs">
+          <div class="tab">Edit</div>
+          <div class="tab on">Design</div>
+          <div class="tab ai">✦ AI</div>
+        </div>
+        <div class="pane">
+          <div>
+            <div class="sec">Template</div>
+            <div class="tpl-grid">
+              <div class="tcard on" onclick="selT(this)"><div class="th" style="background:#0d2e22"></div><div class="tl ac" id="ta1" style="background:#00c896"></div><div class="tl md"></div><div class="tl sm"></div><span class="tsel">✓ Active</span></div>
+              <div class="tcard" onclick="selT(this)"><div style="display:grid;grid-template-columns:38% 1fr;gap:5px"><div class="th"></div><div style="display:flex;flex-direction:column;gap:3px;padding-top:4px"><div class="tl md" style="width:100%"></div><div class="tl sm" style="width:100%"></div></div></div><div class="tl md"></div><span class="tsel">✓ Active</span></div>
+              <div class="tcard" onclick="selT(this)"><div class="tl" style="width:25%;height:7px;background:#333;margin-bottom:2px"></div><div class="tl md"></div><div style="height:1px;background:#333;margin:3px 0"></div><div class="tl md" style="width:38%"></div><div class="tl sm"></div><span class="tsel">✓ Active</span></div>
+              <div class="tcard" onclick="selT(this)" style="background:#0d1f1a"><div class="th" style="background:#0f2e22"></div><div class="tl md" style="background:#1a4a35"></div><div class="tl sm"></div><span class="tsel">✓ Active</span></div>
+            </div>
+          </div>
+
+          <div>
+            <div class="sec">Accent colour</div>
+            <div class="swatches">
+              <div class="swrap"><div class="swatch on" style="background:#00c896" onclick="pickC('#00c896',this,'Teal')"></div><span class="stip">Teal</span></div>
+              <div class="swrap"><div class="swatch" style="background:#4285f4" onclick="pickC('#4285f4',this,'Blue')"></div><span class="stip">Blue</span></div>
+              <div class="swrap"><div class="swatch" style="background:#7f77dd" onclick="pickC('#7f77dd',this,'Purple')"></div><span class="stip">Purple</span></div>
+              <div class="swrap"><div class="swatch" style="background:#e85d3d" onclick="pickC('#e85d3d',this,'Coral')"></div><span class="stip">Coral</span></div>
+              <div class="swrap"><div class="swatch" style="background:#d4537e" onclick="pickC('#d4537e',this,'Pink')"></div><span class="stip">Pink</span></div>
+              <div class="swrap"><div class="swatch" style="background:#888780" onclick="pickC('#888780',this,'Slate')"></div><span class="stip">Slate</span></div>
+              <div class="swrap"><div class="swatch" style="background:#e24b4a" onclick="pickC('#e24b4a',this,'Red')"></div><span class="stip">Red</span></div>
+              <div class="swrap"><div class="swatch" style="background:#ef9f27" onclick="pickC('#ef9f27',this,'Amber')"></div><span class="stip">Amber</span></div>
+            </div>
+          </div>
+
+          <div>
+            <div class="sec">Font</div>
+            <div class="fcards">
+              <div class="fc on" onclick="pickF(this,'Georgia,serif','Georgia')"><span class="fc-lbl">Georgia</span><span class="fc-demo" style="font-family:Georgia,serif">Aa — Elegant Serif</span></div>
+              <div class="fc" onclick="pickF(this,'system-ui,sans-serif','Inter')"><span class="fc-lbl">Inter</span><span class="fc-demo" style="font-family:system-ui,sans-serif">Aa — Clean Sans</span></div>
+              <div class="fc" onclick="pickF(this,'monospace','Mono')"><span class="fc-lbl">Mono</span><span class="fc-demo" style="font-family:monospace">Aa — Technical</span></div>
+            </div>
+          </div>
+
+          <div>
+            <div class="sec">Line spacing</div>
+            <div class="sp-top"><span class="sp-side">Compact</span><span class="sp-cur" id="sp-v">Medium</span><span class="sp-side">Spacious</span></div>
+            <input type="range" min="0" max="4" value="2" step="1" oninput="updSp(this.value)">
+            <div class="dbars" id="dbars">
+              <div class="db" style="height:8px"></div>
+              <div class="db" style="height:12px"></div>
+              <div class="db on" style="height:16px"></div>
+              <div class="db" style="height:20px"></div>
+              <div class="db" style="height:24px"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="preview">
+        <div class="pv-bar">
+          <span class="pv-lbl">Live preview</span>
+          <span class="pv-tag" id="pv-tag">Classic · Teal · Georgia</span>
+        </div>
+        <div class="pv-body">
+          <div class="resume" id="resume">
+            <div class="rv-header" id="rv-hdr" style="border-color:#00c896">
+              <div class="rv-name">Arjun Krishnamurthy</div>
+              <div class="rv-role">Senior Software Engineer</div>
+              <div class="rv-contact">
+                <span>arjun@email.com</span>
+                <span>Chennai, Tamil Nadu</span>
+                <span>linkedin.com/in/arjun</span>
+              </div>
+            </div>
+            <div class="rv-sec">
+              <div class="rv-sech" id="h1" style="color:#00c896;border-color:#00c89630">Experience</div>
+              <div class="rv-row"><span class="rv-title">Software Engineer · Infosys</span><span class="rv-date">2021 – Present</span></div>
+              <div class="rv-sub">Built scalable APIs serving 2M+ daily requests</div>
+              <div class="rv-line w80"></div><div class="rv-line w65"></div>
+            </div>
+            <div class="rv-sec">
+              <div class="rv-sech" id="h2" style="color:#00c896;border-color:#00c89630">Education</div>
+              <div class="rv-row"><span class="rv-title">B.Tech Computer Science · IIT Madras</span><span class="rv-date">2017–2021</span></div>
+              <div class="rv-sub">CGPA 8.7 / 10 · Dean's List</div>
+              <div class="rv-line w72"></div>
+            </div>
+            <div class="rv-sec">
+              <div class="rv-sech" id="h3" style="color:#00c896;border-color:#00c89630">Skills</div>
+              <div class="skill-tags" id="skill-tags">
+                <span class="stag" style="background:#e6fff8;color:#00705a">Python</span>
+                <span class="stag" style="background:#e6fff8;color:#00705a">React</span>
+                <span class="stag" style="background:#e6fff8;color:#00705a">Node.js</span>
+                <span class="stag" style="background:#e6fff8;color:#00705a">PostgreSQL</span>
+                <span class="stag" style="background:#e6fff8;color:#00705a">Docker</span>
+                <span class="stag" style="background:#e6fff8;color:#00705a">AWS</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="pv-foot">
+          <button class="rst-btn" onclick="resetAll()">Reset to default</button>
+          <button class="dl-btn">↓ Download PDF</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const spL=['Compact','Tight','Medium','Relaxed','Spacious'];
+let curCol='#00c896',curName='Teal',curFont='Georgia';
+
+function selT(el){document.querySelectorAll('.tcard').forEach(t=>t.classList.remove('on'));el.classList.add('on');}
+
+function pickC(hex,el,name){
+  document.querySelectorAll('.swatch').forEach(s=>s.classList.remove('on'));el.classList.add('on');
+  curCol=hex;curName=name;
+  document.getElementById('rv-hdr').style.borderColor=hex;
+  ['h1','h2','h3'].forEach(id=>{
+    const e=document.getElementById(id);
+    e.style.color=hex;e.style.borderColor=hex+'30';
+  });
+  document.querySelectorAll('.ta1,.tl.ac').forEach(t=>t.style.background=hex);
+  const light=hex+'15',dark=hex.replace('#','');
+  document.querySelectorAll('.stag').forEach(t=>{t.style.background=hex+'18';t.style.color=hex;});
+  updBadge();
+}
+
+function pickF(el,font,name){
+  document.querySelectorAll('.fc').forEach(f=>f.classList.remove('on'));el.classList.add('on');
+  curFont=name;document.getElementById('resume').style.fontFamily=font;updBadge();
+}
+
+function updSp(v){
+  document.querySelectorAll('.db').forEach((b,i)=>b.classList.toggle('on',i==v));
+  document.getElementById('sp-v').textContent=spL[v];
+  const g=[10,13,16,20,26];
+  document.querySelectorAll('.rv-sec').forEach(s=>s.style.marginBottom=g[v]+'px');
+}
+
+function updBadge(){document.getElementById('pv-tag').textContent='Classic · '+curName+' · '+curFont;}
+
+function resetAll(){
+  pickC('#00c896',document.querySelector('.swatch'),'Teal');
+  document.querySelectorAll('.fc').forEach((c,i)=>c.classList.toggle('on',i===0));
+  document.getElementById('resume').style.fontFamily='Georgia,serif';curFont='Georgia';
+  document.querySelectorAll('.tcard').forEach((t,i)=>t.classList.toggle('on',i===0));
+  document.querySelector('input[type=range]').value=2;updSp(2);updBadge();
+}
+</script>

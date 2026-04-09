@@ -1,0 +1,1199 @@
+================================================================================
+  PERFECTRESUME — FULL ARCHITECTURE GUIDE
+  Senior-Level Engineering Blueprint
+  From data model to deployment — every layer, every decision
+================================================================================
+
+Stack:    Next.js 14 · TypeScript · Zustand · Supabase · PostgreSQL · S3
+          Claude API (Anthropic) · Puppeteer · Railway
+
+────────────────────────────────────────────────────────────────────────────────
+TABLE OF CONTENTS
+────────────────────────────────────────────────────────────────────────────────
+
+  1.  Architecture Overview
+  2.  Project Structure & File Layout
+  3.  TypeScript Types — Single Source of Truth
+  4.  Zustand Store Slices (Full Code)
+      4.1  resumeSlice
+      4.2  historySlice
+      4.3  uiSlice
+      4.4  aiSlice
+      4.5  syncSlice
+      4.6  Wiring Everything Together
+      4.7  Using the Store in Components
+  5.  Template Architecture & Section Registry
+  6.  API Routes
+  7.  PDF Generation — Two-Track Architecture
+  8.  Database Schema
+  9.  Scoring Engine
+  10. Deployment
+  11. Implementation Order
+
+
+================================================================================
+1. ARCHITECTURE OVERVIEW
+================================================================================
+
+PerfectResume uses a four-layer MVVM architecture. The UI is entirely
+data-derived — change resumeData and the preview re-renders automatically.
+No imperative DOM manipulation anywhere in the codebase.
+
+  resumeData (plain JS object)
+        |
+        v
+  SectionRenderer  (maps data -> UI sections)
+        |
+        v
+  RSection         (wraps each section with editing chrome)
+        |
+        v
+  Template         (arranges sections in a layout)
+
+────────────────────────────────────────────────────────────────────────────────
+1.1  THE FOUR LAYERS
+────────────────────────────────────────────────────────────────────────────────
+
+  CLIENT (View)
+    React 18 + TypeScript, Zustand state, React Router v6,
+    Template renderer, Form panel, AI tools bar
+
+  API GATEWAY (Controller)
+    Next.js 14 App Router, Auth middleware, Resume CRUD routes,
+    AI streaming proxy, PDF job queue endpoints
+
+  CORE SERVICES (ViewModel)
+    Resume logic service, ATS scoring engine,
+    AI prompt builder, PDF render orchestrator
+
+  DATA + EXTERNAL (Model)
+    Supabase Auth, PostgreSQL + RLS,
+    Claude API (Anthropic), Supabase S3 Storage
+
+────────────────────────────────────────────────────────────────────────────────
+1.2  TECH STACK DECISIONS
+────────────────────────────────────────────────────────────────────────────────
+
+  Next.js 14 App Router
+    Full-stack in one repo: React Server Components for initial render,
+    API route handlers for backend, built-in streaming for AI responses.
+    Replaces a separate Express server entirely.
+
+  Zustand + immer
+    Replaces 20 state variables in App.jsx. Slice pattern splits state by
+    concern. immer middleware allows direct mutation — eliminates the entire
+    class of spread-cloning bugs.
+
+  Supabase
+    PostgreSQL + Row Level Security + OAuth + Storage bucket + realtime,
+    all on one platform. No separate auth server to manage or maintain.
+
+  Claude claude-sonnet-4-6
+    Best-in-class writing quality for resume suggestions. Streaming via
+    Anthropic SDK makes suggestions appear token by token — no 5-second waits.
+
+  Puppeteer on Railway
+    Never run Puppeteer inside a Vercel serverless function — too heavy,
+    cold-start timeouts, no persistent memory. Railway runs it as a dedicated
+    microservice with a Redis job queue.
+
+  Drizzle ORM
+    Type-safe SQL queries without the ceremony of Prisma. Schema-first,
+    supports Supabase natively, migrations tracked in version control.
+
+────────────────────────────────────────────────────────────────────────────────
+1.3  WHAT CHANGED VS. YOUR CURRENT ARCHITECTURE
+────────────────────────────────────────────────────────────────────────────────
+
+  OLD PROBLEM                              NEW SOLUTION
+  ─────────────────────────────────────    ──────────────────────────────────────
+  App.jsx God Component (~20 state vars)   5 focused Zustand slices
+  switch() in renderSection               SECTION_REGISTRY map — 1 line per type
+  Stringly-typed onUpdateData dispatcher  Typed ResumeAction discriminated union
+  Hardcoded scoring weights               SCORING_CONFIG object
+  No per-section error boundaries         ErrorBoundary wraps each section
+
+
+================================================================================
+2. PROJECT STRUCTURE & FILE LAYOUT
+================================================================================
+
+A monorepo with two deployable units: the Next.js web app and the PDF
+microservice. All shared types live in lib/types.
+
+  /
+  ├── app/                          <- Next.js App Router
+  │   ├── (auth)/
+  │   │   ├── login/page.tsx
+  │   │   └── signup/page.tsx
+  │   ├── (app)/
+  │   │   ├── dashboard/page.tsx    <- resume list
+  │   │   ├── editor/[id]/page.tsx  <- main editor
+  │   │   └── settings/page.tsx
+  │   └── api/
+  │       ├── resumes/route.ts      <- CRUD endpoints
+  │       ├── ai/suggest/route.ts   <- streaming Claude
+  │       └── pdf/generate/route.ts <- enqueue PDF job
+  │
+  ├── components/
+  │   ├── editor/
+  │   │   ├── FormPanel.tsx
+  │   │   ├── PreviewPane.tsx
+  │   │   ├── AIToolsBar.tsx
+  │   │   └── sections/             <- one file per section type
+  │   ├── templates/
+  │   │   ├── registry.ts           <- SECTION_MAP (not a switch!)
+  │   │   ├── classic/
+  │   │   ├── modern/
+  │   │   └── minimal/
+  │   └── ui/                       <- shadcn/ui base components
+  │
+  ├── lib/
+  │   ├── store/
+  │   │   ├── resumeSlice.ts
+  │   │   ├── historySlice.ts
+  │   │   ├── uiSlice.ts
+  │   │   ├── aiSlice.ts
+  │   │   ├── syncSlice.ts
+  │   │   └── index.ts              <- combined store
+  │   ├── services/
+  │   │   ├── resume.service.ts
+  │   │   ├── scoring.service.ts
+  │   │   ├── ai.service.ts
+  │   │   └── pdf.service.ts
+  │   ├── db/
+  │   │   ├── schema.ts             <- Drizzle ORM schema
+  │   │   └── queries.ts
+  │   └── types/
+  │       └── resume.types.ts       <- single source of truth
+  │
+  ├── pdf-service/                  <- separate Railway deployment
+  │   ├── server.ts
+  │   ├── renderer.ts               <- Puppeteer logic
+  │   └── queue.ts                  <- BullMQ + Redis
+  │
+  └── supabase/
+      └── migrations/               <- SQL files in version control
+
+────────────────────────────────────────────────────────────────────────────────
+2.2  NAMING CONVENTIONS
+────────────────────────────────────────────────────────────────────────────────
+
+  React components    PascalCase:  FormPanel.tsx, ExperienceSection.tsx
+  Hooks               camelCase:   useResumeStore.ts, useAIStream.ts
+  Zustand slices      camelCase:   resumeSlice.ts
+  Service files       .service:    scoring.service.ts
+  Type files          .types:      resume.types.ts
+  API routes          Next.js route.ts matching REST path
+
+
+================================================================================
+3. TYPESCRIPT TYPES — SINGLE SOURCE OF TRUTH
+================================================================================
+
+Everything depends on lib/types/resume.types.ts. Define types here first,
+before writing any component or service. This file makes refactors safe and
+kills the stringly-typed dispatcher.
+
+────────────────────────────────────────────────────────────────────────────────
+3.1  CORE DOMAIN TYPES
+────────────────────────────────────────────────────────────────────────────────
+
+  // lib/types/resume.types.ts
+
+  export type SectionId =
+    | 'objective' | 'experience' | 'education'
+    | 'skills' | 'projects' | 'certifications'
+    | `custom_${string}`;
+
+  export type TemplateId = 'classic' | 'modern' | 'minimal';
+  export type SyncStatus = 'idle' | 'saving' | 'saved' | 'error';
+
+  export interface ResumeData {
+    id: string;
+    userId: string;
+    title: string;
+    targetRole: string;
+    sections: Partial<Record<SectionId, SectionData>>;
+  }
+
+  export interface ExperienceEntry {
+    id: string;
+    company: string;
+    role: string;
+    startDate: string;
+    endDate: string | 'present';
+    bullets: string[];
+    location?: string;
+  }
+
+  export interface DesignConfig {
+    template: TemplateId;
+    primaryColor: string;
+    fontFamily: 'inter' | 'georgia' | 'roboto';
+    fontSize: 'sm' | 'md' | 'lg';
+    spacing: 'compact' | 'normal' | 'relaxed';
+  }
+
+────────────────────────────────────────────────────────────────────────────────
+3.2  TYPED ACTION DISPATCHER
+────────────────────────────────────────────────────────────────────────────────
+
+  Replaces stringly-typed onUpdateData('skills_technical_remove').
+  TypeScript catches every typo at compile time.
+
+  // Discriminated union
+  export type ResumeAction =
+    | { type: 'EXPERIENCE_ADD';    payload: ExperienceEntry }
+    | { type: 'EXPERIENCE_UPDATE'; id: string; patch: Partial<ExperienceEntry> }
+    | { type: 'EXPERIENCE_REMOVE'; id: string }
+    | { type: 'SKILLS_ADD';        category: 'technical' | 'soft'; skill: string }
+    | { type: 'SKILLS_REMOVE';     category: 'technical' | 'soft'; skill: string }
+    | { type: 'DESIGN_UPDATE';     patch: Partial<DesignConfig> }
+    | { type: 'SECTION_ADD';       id: SectionId }
+    | { type: 'SECTION_REMOVE';    id: SectionId }
+    | { type: 'SECTION_REORDER';   from: number; to: number };
+
+  export interface Snapshot {
+    data: ResumeData;
+    sections: SectionId[];
+    design: DesignConfig;
+    timestamp: number;
+  }
+
+  export interface Suggestion {
+    id: string;
+    sectionId: SectionId;
+    original: string;
+    proposed: string;
+    createdAt: number;
+  }
+
+
+================================================================================
+4. ZUSTAND STORE SLICES
+================================================================================
+
+Five slices replace the God Component. Each owns exactly one concern.
+No slice reads from another slice's state directly — they communicate
+through the combined store.
+
+  KEY RULE: If removing state from the store requires threading props through
+  3+ components, it belongs in the store. If only one component needs it,
+  use useState instead.
+
+  Slice          Owns
+  ─────────────  ──────────────────────────────────────────────────
+  resumeSlice    Resume content — data, sections, design, template
+  historySlice   Undo/redo stack of snapshots
+  uiSlice        Editor UI state — selected section, zoom, panels
+  aiSlice        Streaming buffer, suggestion queue
+  syncSlice      Save status, dirty flag, debounced persistence
+
+────────────────────────────────────────────────────────────────────────────────
+4.1  resumeSlice — SOURCE OF TRUTH
+────────────────────────────────────────────────────────────────────────────────
+
+  The only slice that holds actual resume content. Every other slice either
+  reads from it, wraps it, or reacts to it. Nothing writes data directly
+  from a component — only through this slice's actions.
+
+  // lib/store/resumeSlice.ts
+  import { StateCreator } from 'zustand';
+  import { immer } from 'zustand/middleware/immer';
+
+  export interface ResumeSlice {
+    data: ResumeData;
+    sections: SectionId[];        // ordered — controls render order
+    design: DesignConfig;
+    template: TemplateId;
+
+    updateField:     (sectionId: SectionId, fieldPath: string, value: unknown) => void;
+    addEntry:        (sectionId: SectionId, entry: Record<string, unknown>) => void;
+    removeEntry:     (sectionId: SectionId, entryId: string) => void;
+    reorderSections: (from: number, to: number) => void;
+    addSection:      (id: SectionId) => void;
+    removeSection:   (id: SectionId) => void;
+    applyDesign:     (patch: Partial<DesignConfig>) => void;
+    loadResume:      (data: ResumeData, sections: SectionId[], design: DesignConfig) => void;
+  }
+
+  export const createResumeSlice: StateCreator<ResumeSlice, [['zustand/immer', never]]> =
+    (set) => ({
+      data: defaultResumeData(),
+      sections: ['objective', 'experience', 'education', 'skills'],
+      design: defaultDesign(),
+      template: 'classic',
+
+      updateField: (sectionId, fieldPath, value) =>
+        set((state) => {
+          const section = state.data.sections[sectionId];
+          if (!section) return;
+          setNestedValue(section, fieldPath, value);
+        }),
+
+      addEntry: (sectionId, entry) =>
+        set((state) => {
+          const section = state.data.sections[sectionId] as any;
+          section?.entries?.push({ id: crypto.randomUUID(), ...entry });
+        }),
+
+      removeEntry: (sectionId, entryId) =>
+        set((state) => {
+          const section = state.data.sections[sectionId] as any;
+          if (section?.entries)
+            section.entries = section.entries.filter((e: any) => e.id !== entryId);
+        }),
+
+      reorderSections: (from, to) =>
+        set((state) => {
+          const [moved] = state.sections.splice(from, 1);
+          state.sections.splice(to, 0, moved);
+        }),
+
+      loadResume: (data, sections, design) =>
+        set({ data, sections, design }),
+    });
+
+────────────────────────────────────────────────────────────────────────────────
+4.2  historySlice — UNDO / REDO
+────────────────────────────────────────────────────────────────────────────────
+
+  Does not store resume data directly. Stores Snapshot objects — lightweight
+  copies taken at meaningful moments, not on every keystroke.
+
+  IMPORTANT: commit() is called BEFORE a destructive action, not after.
+  For text inputs, debounce the commit — snapshot when the user pauses
+  for 1.5 seconds, not on every keypress.
+
+  // lib/store/historySlice.ts
+  const MAX_HISTORY = 50;
+
+  export interface HistorySlice {
+    past: Snapshot[];
+    future: Snapshot[];
+    canUndo: boolean;
+    canRedo: boolean;
+
+    commit:       () => void;   // call BEFORE making a destructive change
+    undo:         () => void;
+    redo:         () => void;
+    clearHistory: () => void;
+  }
+
+  export const createHistorySlice: StateCreator<ResumeSlice & HistorySlice> =
+    (set, get) => ({
+      past: [], future: [], canUndo: false, canRedo: false,
+
+      commit: () => {
+        const { data, sections, design } = get();
+        const snapshot: Snapshot = {
+          data: structuredClone(data),
+          sections: [...sections],
+          design: { ...design },
+          timestamp: Date.now(),
+        };
+        set((state) => {
+          state.past.push(snapshot);
+          if (state.past.length > MAX_HISTORY) state.past.shift();
+          state.future = [];   // any new action clears redo stack
+          state.canUndo = true;
+          state.canRedo = false;
+        });
+      },
+
+      undo: () => {
+        const { past, data, sections, design } = get();
+        if (past.length === 0) return;
+        const current = {
+          data: structuredClone(data),
+          sections: [...sections],
+          design: { ...design },
+          timestamp: Date.now(),
+        };
+        const previous = past[past.length - 1];
+        set((state) => {
+          state.future.unshift(current);
+          state.past.pop();
+          state.data     = previous.data;
+          state.sections = previous.sections;
+          state.design   = previous.design;
+          state.canUndo  = state.past.length > 0;
+          state.canRedo  = true;
+        });
+      },
+
+      redo: () => {
+        const { future, data, sections, design } = get();
+        if (future.length === 0) return;
+        const current = {
+          data: structuredClone(data),
+          sections: [...sections],
+          design: { ...design },
+          timestamp: Date.now(),
+        };
+        const next = future[0];
+        set((state) => {
+          state.past.push(current);
+          state.future.shift();
+          state.data     = next.data;
+          state.sections = next.sections;
+          state.design   = next.design;
+          state.canUndo  = true;
+          state.canRedo  = state.future.length > 0;
+        });
+      },
+
+      clearHistory: () =>
+        set({ past: [], future: [], canUndo: false, canRedo: false }),
+    });
+
+────────────────────────────────────────────────────────────────────────────────
+4.3  uiSlice — EDITOR UI STATE
+────────────────────────────────────────────────────────────────────────────────
+
+  Nothing here goes to the database. Resets on every page load.
+  The moment you persist isPdfMode or zoom, you have corrupted your
+  separation of concerns.
+
+  // lib/store/uiSlice.ts
+  export interface UISlice {
+    selectedId:  string | null;
+    hoveredId:   string | null;
+    isPdfMode:   boolean;
+    aiPanelOpen: boolean;
+    zoom:        number;            // 0.5 – 1.5, default 1
+    activeTab:   'edit' | 'design' | 'ai';
+
+    selectSection:  (id: string | null) => void;
+    hoverSection:   (id: string | null) => void;
+    togglePdfMode:  () => void;
+    toggleAIPanel:  () => void;
+    setZoom:        (level: number) => void;
+    setActiveTab:   (tab: UISlice['activeTab']) => void;
+  }
+
+  export const createUISlice: StateCreator<UISlice> = (set) => ({
+    selectedId: null, hoveredId: null, isPdfMode: false,
+    aiPanelOpen: false, zoom: 1, activeTab: 'edit',
+
+    selectSection: (id) => set({ selectedId: id, activeTab: 'edit' }),
+    hoverSection:  (id) => set({ hoveredId: id }),
+
+    togglePdfMode: () => set((s) => ({
+      isPdfMode: !s.isPdfMode,
+      selectedId: null,          // deselect everything in PDF mode
+      aiPanelOpen: false,
+    })),
+
+    toggleAIPanel: () => set((s) => ({ aiPanelOpen: !s.aiPanelOpen })),
+    setZoom: (level) => set({ zoom: Math.max(0.5, Math.min(1.5, level)) }),
+    setActiveTab: (tab) => set({ activeTab: tab }),
+  });
+
+────────────────────────────────────────────────────────────────────────────────
+4.4  aiSlice — STREAMING BUFFER & SUGGESTION QUEUE
+────────────────────────────────────────────────────────────────────────────────
+
+  The trickiest slice. Bridges async streaming with synchronous store updates.
+
+  Pattern:
+    1. startStream() opens a fetch to /api/ai/suggest
+    2. appendToken() writes tokens into streamText one by one
+    3. finalizeStream() promotes streamText to a Suggestion object
+    4. acceptSuggestion() calls commit() first (making it undoable),
+       then applies the proposed content to data
+
+  // lib/store/aiSlice.ts
+  export interface AISlice {
+    isStreaming:   boolean;
+    streamText:    string;
+    activeContext: AIContext | null;
+    suggestions:   Suggestion[];
+    error:         string | null;
+
+    startStream:      (context: AIContext) => Promise<void>;
+    appendToken:      (token: string) => void;
+    finalizeStream:   () => void;
+    acceptSuggestion: (id: string) => void;
+    rejectSuggestion: (id: string) => void;
+    clearSuggestions: () => void;
+  }
+
+  startStream: async (context) => {
+    set({ isStreaming: true, streamText: '', activeContext: context, error: null });
+    try {
+      const res = await fetch('/api/ai/suggest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sectionId:   context.sectionId,
+          instruction: context.instruction,
+          targetRole:  context.targetRole,
+          currentData: get().data.sections[context.sectionId],
+        }),
+      });
+      if (!res.body) throw new Error('No stream body');
+      const reader  = res.body.getReader();
+      const decoder = new TextDecoder();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        get().appendToken(decoder.decode(value, { stream: true }));
+      }
+      get().finalizeStream();
+    } catch (err) {
+      set({ isStreaming: false, error: (err as Error).message });
+    }
+  },
+
+  finalizeStream: () => {
+    const { streamText, activeContext } = get();
+    if (!activeContext || !streamText.trim()) {
+      set({ isStreaming: false, streamText: '', activeContext: null });
+      return;
+    }
+    const suggestion: Suggestion = {
+      id:         crypto.randomUUID(),
+      sectionId:  activeContext.sectionId,
+      original:   JSON.stringify(get().data.sections[activeContext.sectionId]),
+      proposed:   streamText.trim(),
+      createdAt:  Date.now(),
+    };
+    set((state) => {
+      state.suggestions.unshift(suggestion);  // newest first
+      state.isStreaming  = false;
+      state.streamText   = '';
+      state.activeContext = null;
+    });
+  },
+
+  acceptSuggestion: (id) => {
+    const s = get().suggestions.find((x) => x.id === id);
+    if (!s) return;
+    get().commit();   // snapshot before applying — this is undoable
+    set((state) => {
+      state.data.sections[s.sectionId] = JSON.parse(s.proposed);
+      state.suggestions = state.suggestions.filter((x) => x.id !== id);
+    });
+  },
+
+────────────────────────────────────────────────────────────────────────────────
+4.5  syncSlice — DEBOUNCED PERSISTENCE
+────────────────────────────────────────────────────────────────────────────────
+
+  Watches resumeSlice for changes and saves to the API.
+  No component ever calls triggerSave() manually — it's wired via
+  subscribeWithSelector in index.ts.
+
+  // lib/store/syncSlice.ts
+  export interface SyncSlice {
+    status:       SyncStatus;
+    isDirty:      boolean;
+    lastSavedAt:  Date | null;
+    errorMessage: string | null;
+
+    markDirty:   () => void;
+    triggerSave: () => Promise<void>;
+    markSaved:   (timestamp: Date) => void;
+    markError:   (msg: string) => void;
+  }
+
+  triggerSave: async () => {
+    const { data, sections, design, isDirty } = get();
+    if (!isDirty) return;
+    set({ status: 'saving', isDirty: false });
+    try {
+      await fetch(`/api/resumes/${data.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data, sections, design }),
+      });
+      get().markSaved(new Date());
+    } catch (err) {
+      get().markError((err as Error).message);
+      set({ isDirty: true });   // re-flag so next debounce retries
+    }
+  },
+
+────────────────────────────────────────────────────────────────────────────────
+4.6  WIRING EVERYTHING TOGETHER
+────────────────────────────────────────────────────────────────────────────────
+
+  // lib/store/index.ts
+  import { create } from 'zustand';
+  import { immer } from 'zustand/middleware/immer';
+  import { devtools, persist, subscribeWithSelector } from 'zustand/middleware';
+  import { debounce } from 'lodash-es';
+
+  type StoreState = ResumeSlice & HistorySlice & UISlice & AISlice & SyncSlice;
+
+  export const useResumeStore = create<StoreState>()(
+    devtools(
+      subscribeWithSelector(
+        persist(
+          immer((...args) => ({
+            ...createResumeSlice(...args),
+            ...createHistorySlice(...args),
+            ...createUISlice(...args),
+            ...createAISlice(...args),
+            ...createSyncSlice(...args),
+          })),
+          {
+            name: 'resume-store',
+            // CRITICAL: never persist UI or AI state
+            partialize: (s) => ({
+              data:     s.data,
+              sections: s.sections,
+              design:   s.design,
+              template: s.template,
+            }),
+          }
+        )
+      )
+    )
+  );
+
+  // Auto-save — runs ONCE on app init, not on every render
+  const debouncedSave = debounce(() => {
+    useResumeStore.getState().triggerSave();
+  }, 2000);
+
+  useResumeStore.subscribe(
+    (s) => [s.data, s.sections, s.design],
+    () => {
+      useResumeStore.getState().markDirty();
+      debouncedSave();
+    },
+    { equalityFn: (a, b) => JSON.stringify(a) === JSON.stringify(b) }
+  );
+
+────────────────────────────────────────────────────────────────────────────────
+4.7  USING THE STORE IN COMPONENTS
+────────────────────────────────────────────────────────────────────────────────
+
+  Always select the minimum. Never select the whole store.
+
+  // CORRECT: select only what this component reads
+  function SaveIndicator() {
+    const status      = useResumeStore((s) => s.status);
+    const lastSavedAt = useResumeStore((s) => s.lastSavedAt);
+    // only re-renders when status or lastSavedAt changes
+  }
+
+  // CORRECT: snapshot on blur, not on every keystroke
+  function ExperienceForm({ entryId }: { entryId: string }) {
+    const entry = useResumeStore((s) =>
+      (s.data.sections.experience as any)?.entries?.find((e: any) => e.id === entryId)
+    );
+    const updateField = useResumeStore((s) => s.updateField);
+    const commit      = useResumeStore((s) => s.commit);
+    const handleBlur  = () => commit();   // snapshot on blur
+  }
+
+  // WRONG: selects entire store — re-renders on every state change
+  function BadComponent() {
+    const store = useResumeStore();   // never do this
+  }
+
+
+================================================================================
+5. TEMPLATE ARCHITECTURE & SECTION REGISTRY
+================================================================================
+
+The switch statement in your current renderSection is replaced with a
+typed registry map. Adding a new section type is one line, not twenty.
+
+────────────────────────────────────────────────────────────────────────────────
+5.1  THE REGISTRY MAP
+────────────────────────────────────────────────────────────────────────────────
+
+  // components/templates/registry.ts
+  import { ObjectiveSection }      from './sections/ObjectiveSection';
+  import { ExperienceSection }     from './sections/ExperienceSection';
+  import { EducationSection }      from './sections/EducationSection';
+  import { SkillsSection }         from './sections/SkillsSection';
+  import { ProjectsSection }       from './sections/ProjectsSection';
+  import { CertificationsSection } from './sections/CertificationsSection';
+
+  export const SECTION_REGISTRY: Record<string, React.ComponentType<SectionProps>> = {
+    objective:      ObjectiveSection,
+    experience:     ExperienceSection,
+    education:      EducationSection,
+    skills:         SkillsSection,
+    projects:       ProjectsSection,
+    certifications: CertificationsSection,
+    // Adding a new section = one line here only
+  };
+
+────────────────────────────────────────────────────────────────────────────────
+5.2  SECTIONRENDERER WITH PER-SECTION ERROR BOUNDARIES
+────────────────────────────────────────────────────────────────────────────────
+
+  If one section's component throws, only that section shows a fallback.
+  The rest of the preview stays intact.
+
+  // components/editor/SectionRenderer.tsx
+  export const SectionRenderer = memo(({ ids, args }: Props) => (
+    <>
+      {ids.map((id) => {
+        const Component = id.startsWith('custom_')
+          ? CustomSection
+          : SECTION_REGISTRY[id];
+
+        if (!Component) {
+          console.warn(`Unknown section: ${id}`);
+          return null;
+        }
+
+        return (
+          <ErrorBoundary key={id} fallback={<BrokenSection id={id} />}>
+            <RSection id={id}>
+              <Component {...args} sectionId={id} />
+            </RSection>
+          </ErrorBoundary>
+        );
+      })}
+    </>
+  ));
+
+
+================================================================================
+6. API ROUTES
+================================================================================
+
+────────────────────────────────────────────────────────────────────────────────
+6.1  RESUME CRUD
+────────────────────────────────────────────────────────────────────────────────
+
+  // app/api/resumes/route.ts
+  export async function GET(req: Request) {
+    const user = await getUser(req);
+    const resumes = await db.query.resumes.findMany({
+      where:   eq(resumes.userId, user.id),
+      orderBy: desc(resumes.updatedAt),
+      columns: { id: true, title: true, updatedAt: true, atsScore: true },
+    });
+    return Response.json(resumes);
+  }
+
+  // app/api/resumes/[id]/route.ts
+  export async function PATCH(req: Request, { params }: { params: { id: string } }) {
+    const user = await getUser(req);
+    const body = await req.json();
+    // Ownership enforced via Supabase RLS — rejects if user doesn't own it
+    await db.update(resumes)
+      .set({
+        data:      body.data,
+        sections:  body.sections,
+        design:    body.design,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(resumes.id, params.id), eq(resumes.userId, user.id)));
+    return Response.json({ ok: true });
+  }
+
+────────────────────────────────────────────────────────────────────────────────
+6.2  AI STREAMING ROUTE
+────────────────────────────────────────────────────────────────────────────────
+
+  Returns a ReadableStream. The browser sees tokens in real time.
+  No buffering, no 5-second waits.
+
+  // app/api/ai/suggest/route.ts
+  import Anthropic from '@anthropic-ai/sdk';
+  const anthropic = new Anthropic();
+
+  export async function POST(req: Request) {
+    const { sectionId, instruction, targetRole, currentData } = await req.json();
+    const prompt = buildPrompt({ sectionId, instruction, targetRole, currentData });
+
+    const stream = anthropic.messages.stream({
+      model:      'claude-sonnet-4-6',
+      max_tokens: 1024,
+      messages:   [{ role: 'user', content: prompt }],
+    });
+
+    return new Response(stream.toReadableStream());
+  }
+
+  function buildPrompt({ sectionId, instruction, targetRole, currentData }) {
+    return `You are a professional resume writer.
+  Target role: ${targetRole}
+  Current ${sectionId} section:
+  ${JSON.stringify(currentData, null, 2)}
+
+  Request: ${instruction}
+
+  Respond only with improved content. No explanations, no markdown headers.`;
+  }
+
+────────────────────────────────────────────────────────────────────────────────
+6.3  PDF JOB ROUTE
+────────────────────────────────────────────────────────────────────────────────
+
+  // app/api/pdf/generate/route.ts
+  export async function POST(req: Request) {
+    const { resumeId } = await req.json();
+    const user = await getUser(req);
+    const resume = await db.query.resumes.findFirst({
+      where: and(eq(resumes.id, resumeId), eq(resumes.userId, user.id))
+    });
+    if (!resume) return new Response('Not found', { status: 404 });
+
+    // Enqueue job on Railway PDF service
+    const job = await fetch(`${process.env.PDF_SERVICE_URL}/jobs`, {
+      method: 'POST',
+      body: JSON.stringify({ resumeId, data: resume.data, userId: user.id }),
+    });
+    const { jobId } = await job.json();
+    return Response.json({ jobId });
+  }
+
+
+================================================================================
+7. PDF GENERATION — TWO-TRACK ARCHITECTURE
+================================================================================
+
+The most important engineering decision in the whole system.
+
+  TRACK 1 — LIVE PREVIEW (while editing)
+    How:    react-pdf/renderer in the browser
+    Where:  Client-side, no server round-trip
+    Output: Good — minor font limitations acceptable for preview
+
+  TRACK 2 — EXPORT PDF (when user clicks Download)
+    How:    Puppeteer on Railway microservice
+    Where:  Dedicated server, BullMQ job queue
+    Output: Perfect — full CSS, ATS-parseable, pixel-perfect
+
+  WHY NOT PUPPETEER FOR BOTH?
+  Puppeteer cannot run inside a Vercel serverless function.
+  It needs persistent memory, requires too much RAM, and times out on
+  cold starts. The live preview uses react-pdf because it runs in the
+  browser with zero server round-trips.
+
+────────────────────────────────────────────────────────────────────────────────
+7.1  PDF MICROSERVICE (Railway)
+────────────────────────────────────────────────────────────────────────────────
+
+  // pdf-service/renderer.ts
+  import { chromium }             from 'playwright';
+  import { renderToStaticMarkup } from 'react-dom/server';
+
+  export async function renderResumePDF(data: ResumeData): Promise<Buffer> {
+    const browser = await chromium.launch();
+    const page    = await browser.newPage();
+
+    // Render the same React template server-side
+    const html = renderToStaticMarkup(<ResumeTemplate data={data} />);
+    await page.setContent(html, { waitUntil: 'networkidle0' });
+
+    const pdf = await page.pdf({
+      format:          'A4',
+      printBackground: true,
+      margin: { top: '0', bottom: '0', left: '0', right: '0' },
+    });
+
+    await browser.close();
+    return pdf;
+  }
+
+────────────────────────────────────────────────────────────────────────────────
+7.2  JOB QUEUE (BullMQ + Redis)
+────────────────────────────────────────────────────────────────────────────────
+
+  // pdf-service/queue.ts
+  import { Queue, Worker } from 'bullmq';
+
+  const pdfQueue = new Queue('pdf-render', { connection: redis });
+
+  const worker = new Worker('pdf-render', async (job) => {
+    const { resumeId, data, userId } = job.data;
+    const pdfBuffer = await renderResumePDF(data);
+
+    // Upload to Supabase Storage
+    const path = `resumes/${userId}/${resumeId}.pdf`;
+    await supabase.storage.from('resumes').upload(path, pdfBuffer, {
+      contentType: 'application/pdf', upsert: true
+    });
+
+    // Signed URL (1 hour expiry)
+    const { data: { signedUrl } } = await supabase.storage
+      .from('resumes').createSignedUrl(path, 3600);
+
+    // Write URL back to database
+    await db.update(resumes)
+      .set({ pdfUrl: signedUrl })
+      .where(eq(resumes.id, resumeId));
+  }, { connection: redis });
+
+  Flow:
+    User clicks Download
+      -> POST /api/pdf/generate  (Next.js)
+      -> Enqueue job in BullMQ
+      -> Return jobId to client
+      -> Client polls /api/pdf/status/[jobId]
+      -> Worker renders PDF, uploads to Storage, saves URL
+      -> Client receives signedUrl, redirects to download
+
+
+================================================================================
+8. DATABASE SCHEMA
+================================================================================
+
+PostgreSQL via Supabase. Row Level Security ensures users can only see their
+own resumes — enforced at the database level, not the application layer.
+
+────────────────────────────────────────────────────────────────────────────────
+8.1  SQL SCHEMA
+────────────────────────────────────────────────────────────────────────────────
+
+  -- supabase/migrations/001_initial.sql
+
+  create table users (
+    id         uuid primary key default gen_random_uuid(),
+    email      text unique not null,
+    name       text,
+    avatar_url text,
+    created_at timestamptz default now()
+  );
+
+  create table resumes (
+    id          uuid primary key default gen_random_uuid(),
+    user_id     uuid references users(id) on delete cascade,
+    title       text not null default 'Untitled',
+    data        jsonb not null,         -- full ResumeData object
+    design      jsonb not null,         -- DesignConfig
+    sections    text[] not null,        -- ordered SectionId[]
+    target_role text,
+    pdf_url     text,                   -- Supabase Storage signed URL
+    ats_score   int,
+    is_public   bool default false,
+    created_at  timestamptz default now(),
+    updated_at  timestamptz default now()
+  );
+
+  -- Row Level Security
+  alter table resumes enable row level security;
+
+  create policy 'users own resumes' on resumes
+    for all using (auth.uid() = user_id);
+
+  -- Performance indexes
+  create index resumes_user_id_idx    on resumes(user_id);
+  create index resumes_updated_at_idx on resumes(updated_at desc);
+
+  WHY jsonb FOR data?
+  The data column stores the full ResumeData object. This beats a fully
+  normalized schema because sections have wildly different shapes, and you
+  almost never query individual bullets or skills in isolation — you always
+  load the whole resume. jsonb gives you document flexibility with PostgreSQL
+  constraints and RLS.
+
+────────────────────────────────────────────────────────────────────────────────
+8.2  DRIZZLE ORM SCHEMA
+────────────────────────────────────────────────────────────────────────────────
+
+  // lib/db/schema.ts
+  import { pgTable, uuid, text, jsonb, timestamp, integer, boolean }
+    from 'drizzle-orm/pg-core';
+
+  export const resumes = pgTable('resumes', {
+    id:         uuid('id').primaryKey().defaultRandom(),
+    userId:     uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    title:      text('title').notNull().default('Untitled'),
+    data:       jsonb('data').$type<ResumeData>().notNull(),
+    design:     jsonb('design').$type<DesignConfig>().notNull(),
+    sections:   text('sections').array().notNull(),
+    targetRole: text('target_role'),
+    pdfUrl:     text('pdf_url'),
+    atsScore:   integer('ats_score'),
+    isPublic:   boolean('is_public').default(false),
+    createdAt:  timestamp('created_at').defaultNow(),
+    updatedAt:  timestamp('updated_at').defaultNow(),
+  });
+
+
+================================================================================
+9. SCORING ENGINE
+================================================================================
+
+Pure functions with no React dependency. Trivially testable. Weights live in
+a config object — changing scoring logic is a config edit, not a code edit.
+
+  // lib/services/scoring.service.ts
+
+  const SCORING_CONFIG = {
+    weights: {
+      completeness: 30,
+      ats:          40,
+      quality:      30,
+    },
+    atsKeywords: [
+      'led', 'built', 'increased', 'reduced', 'managed',
+      'delivered', 'launched', 'improved', 'designed', 'owned'
+    ],
+    requiredSections: ['experience', 'education', 'skills'] as SectionId[],
+  };
+
+  export function calcScore(data: ResumeData, config = SCORING_CONFIG): ScoreResult {
+    const completeness = calcCompleteness(data, config.requiredSections);
+    const ats          = calcATS(data, config.atsKeywords);
+    const quality      = calcQuality(data);
+
+    return {
+      total: Math.round(
+        (completeness * config.weights.completeness +
+         ats          * config.weights.ats +
+         quality      * config.weights.quality) / 100
+      ),
+      breakdown: { completeness, ats, quality },
+    };
+  }
+
+  // Pure function — no side effects, unit testable in isolation
+  export function calcATS(data: ResumeData, keywords: string[]): number {
+    const allText = extractAllText(data).toLowerCase();
+    const hits    = keywords.filter((kw) => allText.includes(kw)).length;
+    return Math.min(100, Math.round((hits / keywords.length) * 100));
+  }
+
+  // Add to your test file — free coverage
+  describe('calcScore', () => {
+    it('returns 0 for empty resume', () => {
+      expect(calcScore(emptyResume()).total).toBe(0);
+    });
+    it('penalises missing required sections', () => {
+      const r = resumeWithout('education');
+      expect(calcScore(r).breakdown.completeness).toBeLessThan(100);
+    });
+  });
+
+
+================================================================================
+10. DEPLOYMENT
+================================================================================
+
+────────────────────────────────────────────────────────────────────────────────
+10.1  SERVICES & PLATFORMS
+────────────────────────────────────────────────────────────────────────────────
+
+  Vercel (Next.js web app)
+    Push to main = deploy. Zero config for Next.js.
+    Env vars: SUPABASE_URL, SUPABASE_ANON_KEY, ANTHROPIC_API_KEY, PDF_SERVICE_URL
+
+  Railway (PDF microservice)
+    Persistent memory (Puppeteer needs RAM), Redis add-on for BullMQ,
+    always-on processes (no cold starts).
+    Env vars: SUPABASE_SERVICE_KEY, SUPABASE_STORAGE_BUCKET, REDIS_URL
+
+  Supabase Cloud (Database + Auth + Storage)
+    Run migrations: npx supabase db push
+    Store PDFs in a 'resumes' bucket.
+    Signed URLs expire in 1 hour — forces re-download through your API.
+
+────────────────────────────────────────────────────────────────────────────────
+10.2  ENVIRONMENT VARIABLES
+────────────────────────────────────────────────────────────────────────────────
+
+  Variable                Where         What
+  ──────────────────────  ────────────  ──────────────────────────────────────
+  SUPABASE_URL            Both          Supabase project URL
+  SUPABASE_ANON_KEY       Vercel only   Subject to RLS, safe for clients
+  SUPABASE_SERVICE_KEY    Railway only  Bypasses RLS — never expose to browser
+  ANTHROPIC_API_KEY       Vercel only   Claude API key
+  PDF_SERVICE_URL         Vercel only   Railway service URL
+  REDIS_URL               Railway only  BullMQ connection string
+
+────────────────────────────────────────────────────────────────────────────────
+10.3  LOCAL DEVELOPMENT
+────────────────────────────────────────────────────────────────────────────────
+
+  # .env.local
+  SUPABASE_URL=http://localhost:54321
+  SUPABASE_ANON_KEY=<from supabase start>
+  ANTHROPIC_API_KEY=sk-ant-...
+  PDF_SERVICE_URL=http://localhost:3001
+
+  # Start local Supabase
+  npx supabase start
+
+  # Run migrations
+  npx supabase db push
+
+  # Start Next.js
+  npm run dev
+
+  # Start PDF service (separate terminal)
+  cd pdf-service && npm run dev
+
+
+================================================================================
+11. IMPLEMENTATION ORDER
+================================================================================
+
+Do not try to build everything at once. This sequence is ordered so each
+step builds on a stable foundation.
+
+  PHASE 1 — FOUNDATION
+    Set up Next.js 14 project with TypeScript.
+    Define all types in resume.types.ts first.
+    Create Zustand store with resumeSlice only.
+    Basic CRUD API with Supabase Auth.
+    Goal: user can log in, create a resume, save it.
+
+  PHASE 2 — EDITOR
+    Build SECTION_REGISTRY and SectionRenderer.
+    FormPanel and PreviewPane with live re-render.
+    historySlice (undo/redo).
+    uiSlice (panel state, zoom, selection).
+    Goal: user can edit all sections, see live preview.
+
+  PHASE 3 — TEMPLATES
+    Create classic, modern, and minimal templates.
+    Design system: colors, fonts, spacing config in DesignConfig.
+    Template switcher in the UI.
+    Goal: user can change look of their resume.
+
+  PHASE 4 — AI
+    Streaming AI route with Claude claude-sonnet-4-6.
+    aiSlice with token-by-token buffer.
+    Accept/reject suggestion UI.
+    Scoring engine (pure functions first, then UI display).
+    Goal: user can get AI suggestions and see their ATS score.
+
+  PHASE 5 — PDF
+    react-pdf live preview (browser-side).
+    Railway PDF microservice with Puppeteer.
+    BullMQ job queue + polling.
+    syncSlice with auto-save.
+    Goal: user can download a pixel-perfect PDF.
+
+  PHASE 6 — POLISH
+    Rate limiting on AI routes (prevent abuse).
+    Error boundaries on all sections.
+    Unit tests for calcScore and calcATS.
+    Performance: memoize section components more aggressively.
+    Goal: production-ready, handles errors gracefully.
+
+  NOTE ON TYPESCRIPT
+    TypeScript is worth it long-term but is a big migration if you are
+    mid-project. Migrate gradually, starting with the store and types.
+    Per-section error boundaries and aggressive memoization are Phase 6 polish.
+    Collaboration features (real-time multi-user editing via Supabase
+    subscriptions) are Phase 7+.
+
+  WHAT DOES NOT GO IN THE STORE
+    Server data that belongs in a query cache (use TanStack Query for
+    GET /resumes lists — the store is for the active editor session only).
+    Form validation errors (live in the form library, not global state).
+    Scroll position (DOM concern, use a ref).
+    Component refs and DOM handles.
+    Data that only one component needs (useState is right for local toggles).
+
+
+================================================================================
+  END OF DOCUMENT
+  PerfectResume Architecture Guide — perfectresume.com
+================================================================================
